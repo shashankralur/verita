@@ -1,3 +1,4 @@
+/* Ocean color #0077BE */
 body{
   margin: 0;
   font-family: Font-Regular !important;
@@ -11,5 +12,10 @@ body{
 }
 
 .logotext{
-  color: #194ff2;
+  /* color: #194ff2; */
+  color: #0077BE; 
+}
+
+.t-lightgray{
+  color:#a0a0a0 !important;
 }
