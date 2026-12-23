@@ -49,10 +49,12 @@ export default function App() {
   useEffect(() => {
     let current = true;
     setReply("Connecting...")
-    fetch(`/api/trace/${id}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d) => current && setReply(d.message))
-      .catch(() => current = false)
+    setTimeout(() => {
+      fetch(`/api/trace/${id}`)
+        .then((r) => (r.ok ? r.json() : Promise.reject()))
+        .then((d) => current && setReply(d.message))
+        .catch(() => current = false)
+    }, 1000);
   }, [id])
 
   return (
