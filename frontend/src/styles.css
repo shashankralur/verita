@@ -1,102 +1,38 @@
 :root {
   color-scheme: light;
   --primary: #0077be;
-  --glow: #0077be;
   --bg: #ffffff;
-  --halo: rgba(0, 119, 190, 0.14);
-  --surface: #ffffff;
-  --panel: #f4faff;
+  --halo: rgba(0, 119, 190, 0.16);
   --tint: rgba(0, 119, 190, 0.08);
-  --line: rgba(0, 119, 190, 0.2);
-  --grid: rgba(0, 119, 190, 0.08);
+  --line: rgba(0, 119, 190, 0.22);
   --text: #07243a;
   --muted: #4a6a82;
-  --danger: #c22736;
-  --ring: rgba(0, 119, 190, 0.45);
-  --shadow: rgba(0, 90, 150, 0.16);
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --glow: #3fd8ff;
   --bg: #03111f;
   --halo: rgba(0, 119, 190, 0.45);
-  --surface: #082338;
-  --panel: #061c2e;
   --tint: rgba(0, 119, 190, 0.22);
-  --line: rgba(63, 216, 255, 0.18);
-  --grid: rgba(63, 216, 255, 0.1);
+  --line: rgba(63, 216, 255, 0.2);
   --text: #e6f6ff;
   --muted: #8db4cc;
-  --danger: #ff7a85;
-  --ring: var(--ring);
-  --shadow: rgba(0, 0, 0, 0.5);
 }
 * { box-sizing: border-box; }
 body {
   margin: 0;
+  min-height: 100vh;
   font-family: 'Segoe UI', system-ui, sans-serif;
   color: var(--text);
-  background: radial-gradient(1100px 700px at 20% -10%, var(--halo), transparent 70%), var(--bg);
-  min-height: 100vh;
+  background: radial-gradient(600px 400px at 0% 0%, var(--halo), transparent 70%), var(--bg);
 }
-code { font-family: ui-monospace, Consolas, monospace; color: var(--glow); }
-.shell { display: grid; grid-template: auto 1fr / minmax(0, 1fr) 380px; min-height: 100vh; }
-header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; padding: 16px 28px; border-bottom: 1px solid var(--line); }
-.brand { display: flex; align-items: center; gap: 12px; font-size: 1.35rem; font-weight: 600; letter-spacing: 0.04em; }
-.brand i { width: 16px; height: 16px; transform: rotate(45deg); background: linear-gradient(135deg, var(--glow), var(--primary)); box-shadow: 0 0 18px var(--glow); }
-.chip { font-size: 0.8rem; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 4px 12px; }
-main {
-  padding: 40px clamp(20px, 5vw, 64px);
-  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size: 44px 44px;
-}
-h1, .window { margin-inline: auto; }
-h1 { font-size: clamp(1.5rem, 3vw, 2.2rem); font-weight: 300; margin-top: 0; margin-bottom: 28px; max-width: 640px; }
-h2 { margin: 0 0 8px; font-size: 1.15rem; }
-.window { max-width: 640px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 30px 80px var(--shadow); }
-.bar { display: flex; align-items: center; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 0.8rem; }
-.bar i { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
-.bar span { margin-left: 10px; }
-.app { padding: 28px; }
-.field span { display: block; color: var(--muted); font-size: 0.85rem; margin-bottom: 6px; }
-.field div { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 24px; }
-.row { display: flex; flex-wrap: wrap; gap: 18px; }
-hr { border: 0; border-top: 1px solid var(--line); margin: 28px 0; }
-.target { position: relative; font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 11px 22px; cursor: pointer; }
-.target.save { color: #fff; background: var(--primary); border-color: var(--primary); }
-.target.remove { color: var(--danger); }
-.target:hover { border-color: var(--glow); }
-.target:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
-/* The scanner frame marks the element Verita is tracing */
-.target.on::after {
-  content: '';
-  position: absolute;
-  inset: -8px;
-  border: 1px solid var(--glow);
-  border-radius: 12px;
-  box-shadow: 0 0 22px var(--ring);
-  animation: lock 0.3s ease-out;
-}
-aside { padding: 28px; background: var(--panel); border-left: 1px solid var(--line); }
-.trace { animation: appear 0.3s ease-out; }
-.trace > code { font-size: 0.82rem; overflow-wrap: anywhere; }
-.summary { margin: 22px 0 28px; padding: 14px 16px; border-radius: 10px; background: var(--tint); border: 1px solid var(--line); line-height: 1.6; }
-ol { list-style: none; margin: 0; padding: 0; }
-li { position: relative; display: flex; gap: 14px; padding-bottom: 26px; }
-li:not(:last-child)::before { content: ''; position: absolute; left: 17px; top: 36px; bottom: 0; width: 2px; background: linear-gradient(var(--glow), transparent); }
-.avatar { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; color: #fff; background: var(--primary); box-shadow: 0 0 0 1px var(--glow); }
-li p { margin: 4px 0; }
-small { color: var(--muted); }
-@keyframes lock { from { transform: scale(1.15); opacity: 0; } }
-@keyframes appear { from { opacity: 0; transform: translateX(12px); } }
-@media (max-width: 860px) {
-  .shell { grid-template: auto auto 1fr / minmax(0, 1fr); }
-  aside { border-left: 0; border-top: 1px solid var(--line); }
-}
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
-.tools { display: flex; align-items: center; gap: 12px; }
-.toggle { font: inherit; font-size: 0.85rem; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 99px; padding: 6px 14px; cursor: pointer; }
-.toggle:hover { border-color: var(--glow); }
-.vision { max-width: 640px; margin: 0 auto 32px; padding-left: 18px; border-left: 3px solid var(--primary); }
-.vision p { margin: 0; line-height: 1.6; color: var(--muted); }
-.vision strong { display: block; color: var(--text); font-size: 1.05rem; }
+.panel { padding: 20px; }
+header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 12px; font-size: 1.35rem; font-weight: 600; }
+.brand i { width: 15px; height: 15px; transform: rotate(45deg); background: var(--primary); box-shadow: 0 0 16px var(--primary); }
+.toggle { font: inherit; font-size: 0.8rem; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 99px; padding: 6px 12px; cursor: pointer; }
+.toggle:hover { border-color: var(--primary); }
+.vision { margin: 24px 0; padding-left: 14px; border-left: 3px solid var(--primary); }
+.vision p { margin: 4px 0 0; color: var(--muted); line-height: 1.6; }
+h1 { font-size: 1.25rem; overflow-wrap: anywhere; }
+.summary { padding: 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--tint); }
+.muted { color: var(--muted); font-size: 0.9rem; }
