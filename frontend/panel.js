@@ -15,7 +15,14 @@
     (event) => {
       const button = event.target.closest('button')
       if (button) {
-        frame.contentWindow.postMessage({ type: 'verita:click', name: button.textContent.trim() }, VERITA)
+        frame.contentWindow.postMessage(
+          {
+            type: 'verita:click',
+            name: button.textContent.trim(),
+            source: button.dataset.verita || null,
+          },
+          VERITA
+        )
       }
     },
     true,

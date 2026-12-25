@@ -9,7 +9,8 @@ export default function App() {
   useEffect(() => {
     const onMessage = (event) => {
       if (event.source !== window.parent || event.data?.type !== 'verita:click') return
-      setClick({ name: event.data.name })
+      // setClick({ name: event.data.name })
+      setClick({ name: event.data.name, source: event.data.source })
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
@@ -18,8 +19,13 @@ export default function App() {
   useEffect(() => {
     if (!click) return
     let current = true
+    if (!click.source) {
+      setReply('This button is not tagged')
+      return
+    }
     setReply('Connecting...')
-    fetch(`/verita-api/trace?name=${encodeURIComponent(click.name)}`)
+    const [file, line] = click.source.split(':')
+    fetch(`/verita-api/trace?file=${encodeURIComponent(file)}&line=${line}`)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((d) => current && setReply(d.message))
       .catch(() => current && setReply('Backend not reachable'))
