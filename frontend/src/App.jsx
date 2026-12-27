@@ -26,6 +26,7 @@ export default function App() {
   const [reply, setReply] = useState('')
   const [history, setHistory] = useState([])
   const [values, setValues] = useState([])
+  const [summary, setSummary] = useState('')
 
   // Clicks arrive from the test app through panel.js
   useEffect(() => {
@@ -66,6 +67,28 @@ export default function App() {
     return () => { current = false }
   }, [click])
 
+  useEffect(() => {
+    setSummary('')
+    const commits = [
+      ...history.map((c) => ({ ...c, about: 'this element' })),
+      ...values.flatMap((v) => v.history.map((c) => ({ ...c, about: v.names.join(', ') }))),
+    ].sort((a, b) => b.date.localeCompare(a.date))
+    if (!commits.length) return
+
+    let current = true
+    setSummary('Thinking...')
+    fetch('/verita-api/explain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ commits }),
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => current && setSummary(d.summary))
+      .catch(() => current && setSummary('AI summary not available'))
+
+    return () => { current = false }
+  }, [history, values])
+
   const toggleTheme = () => {
     document.documentElement.dataset.theme = dark ? 'light' : 'dark'
     setDark(!dark)
@@ -97,6 +120,13 @@ export default function App() {
           </section>
         ))}
       </main>
+
+      {
+        summary && <p className='summary'>
+          <b>AI summary:</b>
+          {summary}
+        </p>
+      }
     </div>
   )
 }
