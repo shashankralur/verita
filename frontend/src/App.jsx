@@ -7,15 +7,43 @@ async function getHistory(file, line, end) {
   return data.history
 }
 
+function Commit({ commit, auto }) {
+  const [asked, setAsked] = useState(auto)
+  const [summary, setSummary] = useState('')
+
+  useEffect(() => {
+    if (!asked || !commit.diff) return
+    let current = true
+    setSummary('Thinking...')
+    fetch('/verita-api/explain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ diff: commit.diff }),
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => current && setSummary(d.summary))
+      .catch(() => current && setSummary('AI summary not available'))
+    return () => { current = false }
+  }, [asked, commit.diff])
+
+  return (
+    <li>
+      <b>{commit.author}</b>
+      <div className="muted">{commit.date}, commit {commit.commit}</div>
+      {summary && <p className="summary"><b>AI summary:</b> {summary}</p>}
+      {!asked && commit.diff && <button className="toggle" onClick={() => setAsked(true)}>Explain</button>}
+      <pre style={{ whiteSpace: 'pre-wrap' }}>{commit.diff}</pre>
+      <div className="muted">Commit message (whole commit): {commit.message}</div>
+    </li>
+  )
+}
+
 function Commits({ items }) {
+  // Only the newest change is explained automatically, to keep the model fast
   return (
     <ul>
-      {items.map((c) => (
-        <li key={c.commit}>
-          <b>{c.author}</b>: {c.message}
-          <div className="muted">{c.date}, commit {c.commit}</div>
-          <pre style={{whiteSpace:"pre-wrap"}}>{c.diff}</pre>
-        </li>
+      {items.map((c, index) => (
+        <Commit key={c.commit} commit={c} auto={index === 0} />
       ))}
     </ul>
   )
@@ -27,7 +55,6 @@ export default function App() {
   const [reply, setReply] = useState('')
   const [history, setHistory] = useState([])
   const [values, setValues] = useState([])
-  const [summary, setSummary] = useState('')
 
   // Clicks arrive from the test app through panel.js
   useEffect(() => {
@@ -68,28 +95,6 @@ export default function App() {
     return () => { current = false }
   }, [click])
 
-  useEffect(() => {
-    setSummary('')
-    const commits = [
-      ...history.map((c) => ({ ...c, about: 'this element' })),
-      ...values.flatMap((v) => v.history.map((c) => ({ ...c, about: v.names.join(', ') }))),
-    ].sort((a, b) => b.date.localeCompare(a.date))
-    if (!commits.length) return
-
-    let current = true
-    setSummary('Thinking...')
-    fetch('/verita-api/explain', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ commits }),
-    })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d) => current && setSummary(d.summary))
-      .catch(() => current && setSummary('AI summary not available'))
-
-    return () => { current = false }
-  }, [history, values])
-
   const toggleTheme = () => {
     document.documentElement.dataset.theme = dark ? 'light' : 'dark'
     setDark(!dark)
@@ -111,7 +116,7 @@ export default function App() {
         <h1>{click ? click.name : 'Click anything in your app'}</h1>
         {reply && <p className="summary">{reply}</p>}
         {history.length > 0 && <h2>This element</h2>}
-        <Commits items={history} />
+        <Commits key={click?.source} items={history} />
 
         {values.length > 0 && <h2>Values it uses</h2>}
         {values.map((v) => (
@@ -121,13 +126,6 @@ export default function App() {
           </section>
         ))}
       </main>
-
-      {
-        summary && <p className='summary'>
-          <b>AI summary:</b>
-          {summary}
-        </p>
-      }
     </div>
   )
 }

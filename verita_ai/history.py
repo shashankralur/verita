@@ -1,8 +1,13 @@
 import os
 import subprocess
+from difflib import SequenceMatcher
 from pathlib import Path
 
 PROJECT = Path(os.environ.get("VERITA_PROJECT", ".")).resolve()
+
+
+def similarity(old: str, new: str) -> float:
+    return SequenceMatcher(None, old.strip(), new.strip()).ratio()
 
 
 def line_history(file: str, line: int, end: int):
@@ -40,12 +45,31 @@ def line_history(file: str, line: int, end: int):
         raise ValueError(result.stderr.strip())
 
     keys = ("commit", "author", "date", "message")
+    # Git groups neighbouring changes together, so follow only the clicked lines
+    tracked = path.read_text(encoding="utf-8", errors="replace").split("\n")[line - 1:end]
     commits = []
+
     for block in result.stdout.split("\x01")[1:]:
         header, _, patch = block.partition("\n")
-        commit = dict(zip(keys, header.split("\t", 3)))
-        # Keep only removed (-) and added (+) lines, which start after the first @@
         lines = patch.partition("\n@@")[2].split("\n")[1:]
-        commit["diff"] = "\n".join(x for x in lines if x.startswith(("+", "-")))[:600]
-        commits.append(commit)
+        removed = [x[1:] for x in lines if x.startswith("-")]
+        added = [x[1:] for x in lines if x.startswith("+")]
+
+        diff = []
+        for new in added:
+            if new not in tracked:
+                continue  # a neighbouring line, not the clicked one
+            tracked.remove(new)
+            old = max(removed, key=lambda x: similarity(x, new), default=None)
+            if old is not None and similarity(old, new) >= 0.4:
+                removed.remove(old)
+                tracked.append(old)
+                diff.append("-" + old)
+            diff.append("+" + new)
+
+        if diff:
+            commit = dict(zip(keys, header.split("\t", 3)))
+            commit["diff"] = "\n".join(diff)[:600]
+            commits.append(commit)
+
     return commits

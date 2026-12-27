@@ -24,6 +24,9 @@ function isNotAUse(node, key) {
   return false
 }
 
+// Layout tags with elements inside: track only their own opening tag, not everything inside
+const LAYOUT = /^(div|section|main|header|footer|nav|aside|article|form|table|thead|tbody|tr|ul|ol)$/
+
 // Adds where each HTML element is, and where the values it uses are declared
 function tag(code, file) {
   const ast = parse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] })
@@ -70,7 +73,10 @@ function tag(code, file) {
   }
 
   const addLabels = (node, used) => {
-    const { start, end } = node.loc
+    const { start } = node.loc
+    const isContainer =
+      LAYOUT.test(node.openingElement.name.name) && node.children.some((c) => c.type === 'JSXElement')
+    const { end } = isContainer ? node.openingElement.loc : node.loc
     let labels = ` data-verita={${JSON.stringify(`${file}:${start.line}:${end.line}`)}}`
 
     const uses = new Map()
