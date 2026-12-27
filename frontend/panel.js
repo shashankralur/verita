@@ -18,7 +18,7 @@
       const tag = element.tagName.toLowerCase()
       const text = element.textContent.trim().slice(0, 40)
       frame.contentWindow.postMessage(
-        { type: 'verita:click', name: `<${tag}> ${text}`, source: element.dataset.verita },
+        { type: 'verita:click', name: `<${tag}> ${text}`, source: element.dataset.verita, uses: element.dataset.veritaUses },
         VERITA,
       )
     },
