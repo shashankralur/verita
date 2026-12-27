@@ -14,6 +14,7 @@ function Commits({ items }) {
         <li key={c.commit}>
           <b>{c.author}</b>: {c.message}
           <div className="muted">{c.date}, commit {c.commit}</div>
+          <pre style={{whiteSpace:"pre-wrap"}}>{c.diff}</pre>
         </li>
       ))}
     </ul>

@@ -18,10 +18,11 @@ class Commit(BaseModel):
     date: str
     message: str
     about: str
+    diff: str = ""
 
 class Explain(BaseModel):
     commits: list[Commit]
 
 @app.post("/verita-api/explain")
 def explain(body: Explain):
-    return {"summary": summarize([c.model_dump() for c in body.commits[:5]])}
+    return {"summary": summarize([c.model_dump() for c in body.commits[:3]])}

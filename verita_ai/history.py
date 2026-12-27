@@ -40,8 +40,12 @@ def line_history(file: str, line: int, end: int):
         raise ValueError(result.stderr.strip())
 
     keys = ("commit", "author", "date", "message")
-    return [
-        dict(zip(keys, row[1:].split("\t", 3)))
-        for row in result.stdout.split("\n")
-        if row.startswith("\x01")
-    ]
+    commits = []
+    for block in result.stdout.split("\x01")[1:]:
+        header, _, patch = block.partition("\n")
+        commit = dict(zip(keys, header.split("\t", 3)))
+        # Keep only removed (-) and added (+) lines, which start after the first @@
+        lines = patch.partition("\n@@")[2].split("\n")[1:]
+        commit["diff"] = "\n".join(x for x in lines if x.startswith(("+", "-")))[:600]
+        commits.append(commit)
+    return commits

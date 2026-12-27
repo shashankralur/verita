@@ -13,12 +13,13 @@ lock = Lock()
 
 
 def summarize(commits):
-    facts = "\n".join(
-        f"- {c['date']}: {c['author']} changed {c['about']}. Commit message: {c['message']}"
+    facts = "\n\n".join(
+        f"{c['date']}, {c['author']}, {c['about']}\n{c['diff']}"
         for c in commits
     )
     messages = [
-        {"role": "system", "content": "Summarize the Git history in at most two short sentences. Use only the facts given."},
+        {"role": "system", "content": "Explain in at most two short sentences what changed in the code. "
+                                      "Lines starting with - are old, + are new. Do not guess reasons."},
         {"role": "user", "content": facts},
     ]
     inputs = tokenizer.apply_chat_template(
