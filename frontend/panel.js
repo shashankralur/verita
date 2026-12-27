@@ -13,18 +13,14 @@
   document.addEventListener(
     'click',
     (event) => {
-      // const element = event.target.closest('[data-verita]')
-      const button = event.target.closest('[data-verita]')
-      if (button) {
-        frame.contentWindow.postMessage(
-          {
-            type: 'verita:click',
-            name: button.textContent.trim(),
-            source: button.dataset.verita || null,
-          },
-          VERITA
-        )
-      }
+      const element = event.target.closest('[data-verita]')
+      if (!element) return
+      const tag = element.tagName.toLowerCase()
+      const text = element.textContent.trim().slice(0, 40)
+      frame.contentWindow.postMessage(
+        { type: 'verita:click', name: `<${tag}> ${text}`, source: element.dataset.verita },
+        VERITA,
+      )
     },
     true,
   )

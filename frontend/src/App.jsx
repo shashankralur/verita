@@ -10,7 +10,6 @@ export default function App() {
   useEffect(() => {
     const onMessage = (event) => {
       if (event.source !== window.parent || event.data?.type !== 'verita:click') return
-      // setClick({ name: event.data.name })
       setClick({ name: event.data.name, source: event.data.source })
     }
     window.addEventListener('message', onMessage)
@@ -21,18 +20,18 @@ export default function App() {
     setHistory([])
     if (!click) return
     if (!click.source) {
-      setReply('This button is not tagged')
+      setReply('This element is not tagged')
       return
     }
     let current = true
     setReply('Connecting...')
-    const [file, line] = click.source.split(':')
-    fetch(`/verita-api/trace?file=${encodeURIComponent(file)}&line=${line}`)
+    const [, file, line, end] = click.source.match(/^(.*):(\d+):(\d+)$/)
+    fetch(`/verita-api/trace?file=${encodeURIComponent(file)}&line=${line}&end=${end}`)
       .then(async (r) => {
         const data = await r.json().catch(() => ({}))
         if (!r.ok) throw new Error(data.detail || 'Backend not reachable')
         if (!current) return
-        setReply(`${data.file}, line ${data.line}`)
+        setReply(`${data.file}, lines ${data.line} to ${data.end}`)
         setHistory(data.history)
       })
       .catch((error) => current && setReply(error.message))
@@ -58,22 +57,16 @@ export default function App() {
       </section>
 
       <main aria-live="polite">
-        <h1>{click ? click.name : 'Click a button in your app'}</h1>
+        <h1>{click ? click.name : 'Click anything in your app'}</h1>
         {reply && <p className="summary">{reply}</p>}
-        <p className="muted">
-          <ul>
-            {
-              history.map((c) => (
-                <li key={c.commit}>
-                  <b>{c.author}</b>: {c.message}
-                  <div className="muted">
-                    {c.date}, commit {c.commit}
-                  </div>
-                </li>
-              ))
-            }
-          </ul>
-        </p>
+        <ul>
+          {history.map((c) => (
+            <li key={c.commit}>
+              <b>{c.author}</b>: {c.message}
+              <div className="muted">{c.date}, commit {c.commit}</div>
+            </li>
+          ))}
+        </ul>
       </main>
     </div>
   )

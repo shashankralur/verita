@@ -5,11 +5,12 @@ from pathlib import Path
 PROJECT = Path(os.environ.get("VERITA_PROJECT", ".")).resolve()
 
 
-def line_history(file: str, line: int):
-    requested_path = Path(file).expanduser()
-    path = requested_path.resolve() if requested_path.is_absolute() else (PROJECT / requested_path).resolve()
+def line_history(file: str, line: int, end: int):
+    path = (PROJECT / file).resolve()
     if not path.is_file():
-        raise ValueError("File not found in the project")
+        raise ValueError("File not found")
+    if not 1 <= line <= end:
+        raise ValueError("Invalid line range")
 
     result = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
@@ -31,7 +32,7 @@ def line_history(file: str, line: int):
         raise ValueError("File has uncommitted changes, commit them first")
     
     result = subprocess.run(
-        ["git", "log", f"-L{line},{line}:{relative_path}",
+        ["git", "log", f"-L{line},{end}:{relative_path}",
          "--date=short", "--format=%x01%h%x09%an%x09%ad%x09%s"],
         cwd=project, capture_output=True, encoding="utf-8", errors="replace",
     )
