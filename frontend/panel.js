@@ -13,7 +13,8 @@
   document.addEventListener(
     'click',
     (event) => {
-      const button = event.target.closest('button')
+      // const element = event.target.closest('[data-verita]')
+      const button = event.target.closest('[data-verita]')
       if (button) {
         frame.contentWindow.postMessage(
           {

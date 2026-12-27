@@ -4,6 +4,7 @@ export default function App() {
   const [dark, setDark] = useState(false)
   const [click, setClick] = useState(null)
   const [reply, setReply] = useState('')
+  const [history, setHistory] = useState([])
 
   // Clicks arrive from the test app through panel.js
   useEffect(() => {
@@ -17,18 +18,25 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    setHistory([])
     if (!click) return
-    let current = true
     if (!click.source) {
       setReply('This button is not tagged')
       return
     }
+    let current = true
     setReply('Connecting...')
     const [file, line] = click.source.split(':')
     fetch(`/verita-api/trace?file=${encodeURIComponent(file)}&line=${line}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d) => current && setReply(d.message))
-      .catch(() => current && setReply('Backend not reachable'))
+      .then(async (r) => {
+        const data = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(data.detail || 'Backend not reachable')
+        if (!current) return
+        setReply(`${data.file}, line ${data.line}`)
+        setHistory(data.history)
+      })
+      .catch((error) => current && setReply(error.message))
+
     return () => { current = false }
   }, [click])
 
@@ -52,7 +60,20 @@ export default function App() {
       <main aria-live="polite">
         <h1>{click ? click.name : 'Click a button in your app'}</h1>
         {reply && <p className="summary">{reply}</p>}
-        <p className="muted">Git history will appear here in the next step.</p>
+        <p className="muted">
+          <ul>
+            {
+              history.map((c) => (
+                <li key={c.commit}>
+                  <b>{c.author}</b>: {c.message}
+                  <div className="muted">
+                    {c.date}, commit {c.commit}
+                  </div>
+                </li>
+              ))
+            }
+          </ul>
+        </p>
       </main>
     </div>
   )

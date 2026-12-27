@@ -10,7 +10,13 @@ function tag(code, file) {
 
   const walk = (node) => {
     if (!node || typeof node.type !== 'string') return
-    if (node.type === 'JSXOpeningElement' && node.name.name === 'button') {
+    // if (node.type === 'JSXOpeningElement' && node.name.name === 'button') {
+    //   const label = JSON.stringify(`${file}:${node.loc.start.line}`)
+    //   output.appendLeft(node.name.end, ` data-verita={${label}}`)
+    // }
+    if (
+      node.type === 'JSXOpeningElement'
+    ) {
       const label = JSON.stringify(`${file}:${node.loc.start.line}`)
       output.appendLeft(node.name.end, ` data-verita={${label}}`)
     }
@@ -34,7 +40,7 @@ export default function verita() {
     transform(code, id) {
       const filename = id.split('?')[0]
       if (!/\.[jt]sx$/.test(filename) || filename.includes('node_modules')) return null
-      return tag(code, path.relative(root, filename).replaceAll('\\', '/'))
+      return tag(code, path.resolve(filename).replaceAll('\\', '/'))
     },
     transformIndexHtml: () => [
       {
