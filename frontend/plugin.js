@@ -99,7 +99,10 @@ function describer(program, code) {
     let conditional = false
 
     const explainCall = (name, args, depth) => {
-      if (setters.has(name)) {
+      if (name === 'alert' || name === 'confirm') {
+        const box = name === 'alert' ? 'an alert' : 'a confirm box'
+        steps.push(`shows ${box} with ${args[0] ? source(args[0]).slice(0, 80) : 'no message'}`)
+      } else if (setters.has(name)) {
         const state = setters.get(name)
         const value = args[0] ? source(args[0]) : ''
         const shown = [...(controls.get(state) ?? [])].join(' and ')
@@ -116,8 +119,12 @@ function describer(program, code) {
     const explainBody = (fn, depth) => {
       visit(fn.body, (n) => {
         if (n.type === 'IfStatement' || n.type === 'ConditionalExpression') conditional = true
-        if (n.type === 'CallExpression' && n.callee.type === 'Identifier') {
-          explainCall(n.callee.name, n.arguments, depth)
+        if (n.type === 'CallExpression') {
+          // Also handles window.alert(...) and window.confirm(...)
+          const { callee } = n
+          const name = callee.type === 'Identifier' ? callee.name
+            : callee.object?.name === 'window' ? callee.property.name : null
+          if (name) explainCall(name, n.arguments, depth)
         }
       })
     }

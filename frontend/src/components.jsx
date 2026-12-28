@@ -1,0 +1,111 @@
+import { useEffect, useState } from 'react'
+
+async function getHistory(file, line, end) {
+  const r = await fetch(`/verita-api/trace?file=${encodeURIComponent(file)}&line=${line}&end=${end}`)
+  const data = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(data.detail || 'Backend not reachable')
+  return data.history
+}
+
+function Diff({ text }) {
+  return (
+    <pre className="diff">
+      {text.split('\n').map((line, i) => (
+        <span key={i} className={line.startsWith('+') ? 'added' : 'removed'}>{line}</span>
+      ))}
+    </pre>
+  )
+}
+
+function Commit({ commit, auto }) {
+  const [asked, setAsked] = useState(auto)
+  const [summary, setSummary] = useState('')
+
+  useEffect(() => {
+    if (!asked || !commit.diff) return
+    let current = true
+    setSummary('Thinking...')
+    fetch('/verita-api/explain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ diff: commit.diff }),
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => current && setSummary(d.summary))
+      .catch(() => current && setSummary('AI summary not available'))
+    return () => { current = false }
+  }, [asked, commit.diff])
+
+  return (
+    <li className="commit">
+      <span className="avatar" aria-hidden="true">{commit.author[0].toUpperCase()}</span>
+      <div className="card">
+        <div className="who">
+          <b>{commit.author}</b>
+          <code>{commit.commit}</code>
+        </div>
+        <div className="muted">{commit.date}</div>
+        <p>{commit.message}</p>
+        {summary && <p className="ai"><b>AI summary</b> {summary}</p>}
+        {!asked && commit.diff && (
+          <button className="pill" onClick={() => setAsked(true)}>Explain</button>
+        )}
+        <details open={auto}>
+          <summary>Code change</summary>
+          <Diff text={commit.diff} />
+        </details>
+      </div>
+    </li>
+  )
+}
+
+function Timeline({ items }) {
+  if (!items.length) return <p className="muted">No history found.</p>
+  return (
+    <ul className="timeline">
+      {items.map((c, i) => <Commit key={c.commit} commit={c} auto={i === 0} />)}
+    </ul>
+  )
+}
+
+export function Source({ title, info }) {
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const [, file, line, end] = info.source.match(/^(.*):(\d+):(\d+)$/)
+
+  useEffect(() => {
+    let current = true
+    const uses = JSON.parse(info.uses || '[]')
+    Promise.all([
+      getHistory(file, line, end),
+      Promise.all(uses.map(async (u) => ({ ...u, history: await getHistory(file, u.line, u.end) }))),
+    ])
+      .then(([history, values]) => current && setResult({ history, values }))
+      .catch((e) => current && setError(e.message))
+    return () => { current = false }
+  }, [file, line, end, info.uses])
+
+  return (
+    <section className="source">
+      <h2>{title}</h2>
+      <div className="chips">
+        <span>{file.split('/').pop()}</span>
+        <span>{line === end ? `line ${line}` : `lines ${line} to ${end}`}</span>
+        {info.owner && <span>{info.owner}</span>}
+      </div>
+      {error && <p className="error">{error}</p>}
+      {!error && !result && <p className="muted">Reading Git history...</p>}
+      {result && (
+        <>
+          <Timeline items={result.history} />
+          {result.values.map((v) => (
+            <div key={`${v.line}:${v.end}`}>
+              <h3>Value <code>{v.names.join(', ')}</code></h3>
+              <Timeline items={v.history} />
+            </div>
+          ))}
+        </>
+      )}
+    </section>
+  )
+}
