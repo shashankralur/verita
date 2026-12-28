@@ -49,51 +49,61 @@ function Commits({ items }) {
   )
 }
 
+function Source({ title, info }) {
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const [, file, line, end] = info.source.match(/^(.*):(\d+):(\d+)$/)
+
+  useEffect(() => {
+    let current = true
+    const uses = JSON.parse(info.uses || '[]')
+    Promise.all([
+      getHistory(file, line, end),
+      Promise.all(uses.map(async (u) => ({ ...u, history: await getHistory(file, u.line, u.end) }))),
+    ])
+      .then(([history, values]) => current && setResult({ history, values }))
+      .catch((e) => current && setError(e.message))
+    return () => { current = false }
+  }, [file, line, end, info.uses])
+
+  return (
+    <section>
+      <h2>{title}</h2>
+      <p className="summary">
+        {file.split('/').pop()}, lines {line} to {end}
+        {info.owner && `, in ${info.owner}`}
+      </p>
+      {error && <p>{error}</p>}
+      {!error && !result && <p>Reading Git history...</p>}
+      {result && (
+        <>
+          <Commits items={result.history} />
+          {result.values.map((v) => (
+            <div key={`${v.line}:${v.end}`}>
+              <h3>Value: {v.names.join(', ')} (line {v.line})</h3>
+              <Commits items={v.history} />
+            </div>
+          ))}
+        </>
+      )}
+    </section>
+  )
+}
+
 export default function App() {
   const [dark, setDark] = useState(false)
   const [click, setClick] = useState(null)
-  const [reply, setReply] = useState('')
-  const [history, setHistory] = useState([])
-  const [values, setValues] = useState([])
 
   // Clicks arrive from the test app through panel.js
   useEffect(() => {
+    let count = 0
     const onMessage = (event) => {
       if (event.source !== window.parent || event.data?.type !== 'verita:click') return
-      setClick({ name: event.data.name, source: event.data.source, uses: event.data.uses })
+      setClick({ ...event.data, id: ++count })
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
   }, [])
-
-  useEffect(() => {
-    setHistory([])
-    setValues([])
-    if (!click) return
-    if (!click.source) {
-      setReply('This element is not tagged')
-      return
-    }
-    let current = true
-    setReply('Connecting...')
-    const [, file, line, end] = click.source.match(/^(.*):(\d+):(\d+)$/)
-    const uses = JSON.parse(click.uses || '[]')
-    Promise.all([
-      getHistory(file, line, end),
-      Promise.all(
-        uses.map(async (u) => ({ ...u, history: await getHistory(file, u.line, u.end) })),
-      ),
-    ])
-      .then(([elementHistory, valueHistory]) => {
-        if (!current) return
-        setReply(`${file.split('/').pop()}, lines ${line} to ${end}`)
-        setHistory(elementHistory)
-        setValues(valueHistory)
-      })
-      .catch((error) => current && setReply(error.message))
-
-    return () => { current = false }
-  }, [click])
 
   const toggleTheme = () => {
     document.documentElement.dataset.theme = dark ? 'light' : 'dark'
@@ -114,17 +124,16 @@ export default function App() {
 
       <main aria-live="polite">
         <h1>{click ? click.name : 'Click anything in your app'}</h1>
-        {reply && <p className="summary">{reply}</p>}
-        {history.length > 0 && <h2>This element</h2>}
-        <Commits key={click?.source} items={history} />
-
-        {values.length > 0 && <h2>Values it uses</h2>}
-        {values.map((v) => (
-          <section key={`${v.line}:${v.end}`}>
-            <h3>{v.names.join(', ')} (line {v.line})</h3>
-            <Commits items={v.history} />
-          </section>
-        ))}
+        {click?.used && (
+          <Source key={`used-${click.id}`} title="Where it is used" info={click.used} />
+        )}
+        {click?.defined && (
+          <Source
+            key={`defined-${click.id}`}
+            title={click.used ? 'Where it is defined' : 'This element'}
+            info={click.defined}
+          />
+        )}
       </main>
     </div>
   )

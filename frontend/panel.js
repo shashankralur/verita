@@ -13,12 +13,30 @@
   document.addEventListener(
     'click',
     (event) => {
-      const element = event.target.closest('[data-verita]')
+      const element = event.target.closest('[data-verita], [data-verita-used]')
       if (!element) return
       const tag = element.tagName.toLowerCase()
       const text = element.textContent.trim().slice(0, 40)
+      const data = element.dataset
+      const defined = data.verita && {
+        source: data.verita, owner: data.veritaOwner, uses: data.veritaUses,
+      }
+
+      // The usage label sits on the component's outer element, so look upwards,
+      // but only while we stay inside the file that defines the clicked element
+      const file = (value) => value?.replace(/:\d+:\d+$/, '')
+      let node = element
+      while (node && !node.dataset.veritaUsed && file(node.dataset.verita) === file(data.verita)) {
+        node = node.parentElement
+      }
+      const usage = node?.dataset.veritaUsed && {
+        source: node.dataset.veritaUsed,
+        owner: node.dataset.veritaUsedOwner,
+        uses: node.dataset.veritaUsedUses,
+      }
+
       frame.contentWindow.postMessage(
-        { type: 'verita:click', name: `<${tag}> ${text}`, source: element.dataset.verita, uses: element.dataset.veritaUses },
+        { type: 'verita:click', name: `<${tag}> ${text}`, defined, used: usage },
         VERITA,
       )
     },
