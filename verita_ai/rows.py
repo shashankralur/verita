@@ -109,3 +109,52 @@ def row_history(file: str, record: dict):
         "history": line_history(str(path), start, end),
         "removed": removed_rows(root, path) if "id" in record else [],
     }
+
+
+def repo_of(file):
+    return Path(git(["rev-parse", "--show-toplevel"], Path(file).resolve().parent).strip())
+
+
+def place(root, path, start, end, title):
+    try:
+        history, error = line_history(str(path), start, end), ""
+    except ValueError as problem:
+        history, error = [], str(problem)
+    return {"title": title, "file": path.relative_to(root).as_posix(),
+            "line": start, "end": end, "history": history, "error": error}
+
+
+def search(root, globs, pattern, title, places):
+    """Adds every match of pattern in the tracked files, up to 5 places."""
+    for name in git(["ls-files", "--", *globs], root).splitlines():
+        path = root / name
+        if not path.is_file() or path.stat().st_size > 1_000_000:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for match in pattern.finditer(text):
+            if len(places) >= 5:
+                return
+            start = text.count("\n", 0, match.start()) + 1
+            end = start + match.group().count("\n")
+            places.append(place(root, path, start, end, title))
+
+
+def prop_places(file: str, component: str, names: list):
+    """Where a component is given these props."""
+    root, places = repo_of(file), []
+    inside = r"(?:[^<>{}]|\{(?:[^{}]|\{[^{}]*\})*\}|=>)*?"
+    for name in names[:3]:
+        wanted = ">" if name == "children" else rf"\b{re.escape(name)}="
+        pattern = re.compile(rf"<{re.escape(component)}\b{inside}{wanted}")
+        search(root, ("*.jsx", "*.tsx", "*.js"), pattern, f"<{component}> {name}", places)
+    return places
+
+
+def style_places(file: str, classes: list):
+    """CSS rules in your own code for these class names."""
+    root, places = repo_of(file), []
+    for name in classes[:5]:
+        pattern = re.compile(rf"[^{{}};/\s][^{{}};/]*?(?<=\.{re.escape(name)})(?![\w-])[^{{}};]*\{{[^{{}}]*\}}"
+                             rf"|\.{re.escape(name)}(?![\w-])[^{{}};]*\{{[^{{}}]*\}}")
+        search(root, ("*.css", "*.scss"), pattern, f".{name}", places)
+    return places

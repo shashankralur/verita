@@ -48,7 +48,8 @@
       }
 
       frame.contentWindow.postMessage(
-        { type: 'verita:click', name: `<${tag}> ${text}`, defined, used: usage, row },
+        { type: 'verita:click', name: `<${tag}> ${text}`, defined, used: usage, row,
+          props: data.veritaProps, classes: [...element.classList] },
         VERITA,
       )
     },

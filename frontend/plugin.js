@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { parse } from '@babel/parser'
 import MagicString from 'magic-string'
@@ -102,6 +102,8 @@ function describer(program, code) {
       if (name === 'alert' || name === 'confirm') {
         const box = name === 'alert' ? 'an alert' : 'a confirm box'
         steps.push(`shows ${box} with ${args[0] ? source(args[0]).slice(0, 80) : 'no message'}`)
+      } else if (name === 'fetch' || name.startsWith('axios')) {
+        steps.push(`requests ${args[0] ? source(args[0]).slice(0, 80) : 'data'}`)
       } else if (setters.has(name)) {
         const state = setters.get(name)
         const value = args[0] ? source(args[0]) : ''
@@ -123,7 +125,8 @@ function describer(program, code) {
           // Also handles window.alert(...) and window.confirm(...)
           const { callee } = n
           const name = callee.type === 'Identifier' ? callee.name
-            : callee.object?.name === 'window' ? callee.property.name : null
+            : callee.object?.name === 'window' ? callee.property.name
+            : callee.object?.name === 'axios' ? `axios.${callee.property.name}` : null
           if (name) explainCall(name, n.arguments, depth)
         }
       })
@@ -137,10 +140,91 @@ function describer(program, code) {
   }
 }
 
+const parseCode = (code) =>
+  parse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] })
+
+// Finds the file behind a relative import such as './data'
+function resolveImport(from, spec) {
+  if (!spec.startsWith('.')) return null
+  const base = path.resolve(path.dirname(from), spec)
+  const endings = ['', '.js', '.jsx', '.ts', '.tsx', '/index.js', '/index.jsx', '/index.ts', '/index.tsx']
+  return endings.map((e) => base + e).find((p) => {
+    try { return statSync(p).isFile() && /\.[jt]sx?$/.test(p) } catch { return false }
+  })
+}
+
+// Where an exported name is declared in another file
+function findExport(file, name, depth = 0) {
+  if (!file || depth > 3) return null
+  let body
+  try { body = parseCode(readFileSync(file, 'utf8')).program.body } catch { return null }
+  const declared = (wanted) => {
+    for (const statement of body) {
+      const item = statement.declaration ?? statement
+      const names = item.type === 'VariableDeclaration' ? item.declarations.flatMap((d) => namesIn(d.id))
+        : namesIn(item.id)
+      if (names.includes(wanted)) return { file, loc: item.loc }
+    }
+    return null
+  }
+  for (const s of body) {
+    if (name === 'default' && s.type === 'ExportDefaultDeclaration') {
+      return s.declaration.type === 'Identifier' ? declared(s.declaration.name) : { file, loc: s.loc }
+    }
+    for (const spec of s.type === 'ExportNamedDeclaration' ? s.specifiers : []) {
+      if (spec.exported.name !== name) continue
+      return s.source
+        ? findExport(resolveImport(file, s.source.value), spec.local.name, depth + 1)
+        : declared(spec.local.name)
+    }
+    if (s.type === 'ExportNamedDeclaration' && s.declaration) {
+      const found = declared(name)
+      if (found) return found
+    }
+  }
+  return null
+}
+
+// useEffect blocks that fill a state, for example with data from an API
+function findLoaders(program) {
+  const setters = new Map()
+  const effects = []
+  visit(program, (n) => {
+    if (n.type === 'VariableDeclarator' && n.init?.callee?.name === 'useState' && n.id.elements?.[1]) {
+      setters.set(n.id.elements[1].name, n.id.elements[0]?.name)
+    }
+    if (n.type === 'CallExpression' && n.callee.name === 'useEffect') effects.push(n)
+  })
+  const loaders = new Map()
+  for (const effect of effects) {
+    visit(effect, (n) => {
+      const state = n.type === 'Identifier' && setters.get(n.name)
+      if (state) loaders.set(state, effect.loc)
+    })
+  }
+  return loaders
+}
+
 // Adds where each HTML element is, and where the values it uses are declared
-function tag(code, file) {
+function tag(code, file, watch = () => {}) {
   const ast = parse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] })
   const output = new MagicString(code)
+  const loaders = findLoaders(ast.program)
+
+  // Local name -> where the imported value or function is declared
+  const imports = new Map()
+  for (const statement of ast.program.body) {
+    if (statement.type !== 'ImportDeclaration') continue
+    const target = resolveImport(file, statement.source.value)
+    if (!target) continue
+    for (const spec of statement.specifiers) {
+      const name = spec.type === 'ImportDefaultSpecifier' ? 'default' : spec.imported?.name
+      const found = name && findExport(target, name)
+      if (!found) continue
+      watch(found.file)
+      imports.set(spec.local.name, { ...found.loc, file: found.file.replaceAll('\\', '/') })
+    }
+  }
   const describe = describer(ast.program, code)
 
   const tagName = (node) => code.slice(node.openingElement.name.start, node.openingElement.name.end)
@@ -179,16 +263,34 @@ function tag(code, file) {
 
     // Remember which component we are inside (component names start with a capital)
     const declared = node.type === 'VariableDeclarator' || node.type === 'FunctionDeclaration'
-    if (declared && /^[A-Z]/.test(node.id?.name ?? '')) owner = node.id.name
+    if (declared && /^[A-Z]/.test(node.id?.name ?? '')) {
+      owner = node.id.name
+      const component = node.type === 'FunctionDeclaration' ? node : node.init
+      if (component) component.veritaComponent = owner
+    }
 
     if (node.type.includes('Function')) {
       scope = new Map(scope)
       // Parameters such as props or a .map() item are declared elsewhere, so skip them
       node.params.flatMap(namesIn).forEach((name) => scope.set(name, null))
+
+      // ...except a component's own props, which we look up where it is used
+      const props = node.veritaComponent && node.params[0]
+      if (props?.type === 'Identifier') scope.set(props.name, { object: true })
+      if (props?.type === 'ObjectPattern') {
+        for (const p of props.properties) {
+          if (p.key) namesIn(p.value).forEach((name) => scope.set(name, { prop: p.key.name }))
+        }
+      }
     }
 
     if (node.type === 'Identifier' && used && scope.get(node.name)) {
-      used.set(node.name, scope.get(node.name))
+      const found = scope.get(node.name)
+      if (!found.object) used.set(node.name, found)
+    }
+    // props.title
+    if (used && node.type.includes('MemberExpression') && scope.get(node.object.name)?.object) {
+      used.set(`props.${node.property.name}`, { prop: node.property.name })
     }
 
     if (node.type === 'JSXElement') used = new Map()
@@ -229,14 +331,26 @@ function tag(code, file) {
     if (owner) labels += attribute(`${prefix}-owner`, owner)
 
     const uses = new Map()
-    for (const [variable, loc] of used) {
-      if (loc.start.line >= start.line && loc.end.line <= end.line) continue
-      const key = `${loc.start.line}:${loc.end.line}`
-      const entry = uses.get(key) || { names: [], line: loc.start.line, end: loc.end.line }
+    const props = []
+    const add = (variable, loc) => {
+      if (!loc.file && loc.start.line >= start.line && loc.end.line <= end.line) return
+      const key = `${loc.file ?? ''}:${loc.start.line}:${loc.end.line}`
+      const entry = uses.get(key)
+        || { names: [], file: loc.file, line: loc.start.line, end: loc.end.line }
       entry.names.push(variable)
       uses.set(key, entry)
     }
+    for (const [variable, found] of used) {
+      if (found.prop) props.push(found.prop)
+      else {
+        add(variable, found)
+        if (loaders.has(variable)) add(`${variable} is loaded here`, loaders.get(variable))
+      }
+    }
     if (uses.size) labels += attribute(`${prefix}-uses`, JSON.stringify([...uses.values()]))
+    if (isHtml && owner && props.length) {
+      labels += attribute('data-verita-props', JSON.stringify({ component: owner, names: props }))
+    }
 
     const does = describe(node.openingElement)
     if (does) labels += attribute(`${prefix}-does`, does)
@@ -246,7 +360,7 @@ function tag(code, file) {
     output.appendLeft(tagName.end, labels)
   }
 
-  walk(ast.program, new Map(), null, null)
+  walk(ast.program, imports, null, null)
 
   return { code: output.toString(), map: output.generateMap({ hires: true }) }
 }
@@ -259,7 +373,8 @@ export default function verita() {
     transform(code, id) {
       const filename = id.split('?')[0]
       if (!/\.[jt]sx$/.test(filename) || filename.includes('node_modules')) return null
-      return tag(code, path.resolve(filename).replaceAll('\\', '/'))
+      const file = path.resolve(filename).replaceAll('\\', '/')
+      return tag(code, file, (used) => this.addWatchFile(used))
     },
     transformIndexHtml: () => [
       {

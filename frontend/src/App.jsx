@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { RowData, Source } from './components.jsx'
+import { Places, RowData, Source } from './components.jsx'
 
 export default function App() {
   const [dark, setDark] = useState(false)
@@ -22,6 +22,9 @@ export default function App() {
   }
 
   const does = click?.used?.does || click?.defined?.does
+  const source = (click?.defined || click?.used)?.source
+  const file = source?.replace(/:\d+:\d+$/, '')
+  const props = click?.props && JSON.parse(click.props)
 
   return (
     <div className="panel">
@@ -59,6 +62,22 @@ export default function App() {
             key={`defined-${click.id}`}
             title={click.used ? 'Where it is defined' : 'This element'}
             info={click.defined}
+          />
+        )}
+        {props && !click.used && (
+          <Places
+            key={`props-${click.id}`}
+            title="Possible places it gets its values"
+            url="/verita-api/props"
+            body={{ file, ...props }}
+          />
+        )}
+        {file && click.classes?.length > 0 && (
+          <Places
+            key={`styles-${click.id}`}
+            title="Styles"
+            url="/verita-api/styles"
+            body={{ file, classes: click.classes }}
           />
         )}
       </main>

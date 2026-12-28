@@ -113,6 +113,36 @@ export function RowData({ file, record }) {
   )
 }
 
+// Extra places found by searching the code: where props are passed, and CSS rules
+export function Places({ title, url, body }) {
+  const [places, setPlaces] = useState([])
+  const [error, setError] = useState('')
+  const request = JSON.stringify(body)
+
+  useEffect(() => {
+    let current = true
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: request })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => current && setPlaces(d.places))
+      .catch(() => current && setError('Could not search the code'))
+    return () => { current = false }
+  }, [url, request])
+
+  if (!places.length && !error) return null
+  return (
+    <section className="source">
+      <h2>{title}</h2>
+      {error && <p className="error">{error}</p>}
+      {places.map((p) => (
+        <div key={`${p.title}:${p.file}:${p.line}`}>
+          <h3><code>{p.title}</code> in {p.file}, line {p.line}</h3>
+          {p.error ? <p className="error">{p.error}</p> : <Timeline items={p.history} />}
+        </div>
+      ))}
+    </section>
+  )
+}
+
 export function Source({ title, info }) {
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
@@ -123,7 +153,7 @@ export function Source({ title, info }) {
     const uses = JSON.parse(info.uses || '[]')
     Promise.all([
       getHistory(file, line, end),
-      Promise.all(uses.map(async (u) => ({ ...u, history: await getHistory(file, u.line, u.end) }))),
+      Promise.all(uses.map(async (u) => ({ ...u, history: await getHistory(u.file || file, u.line, u.end) }))),
     ])
       .then(([history, values]) => current && setResult({ history, values }))
       .catch((e) => current && setError(e.message))
@@ -144,8 +174,8 @@ export function Source({ title, info }) {
         <>
           <Timeline items={result.history} />
           {result.values.map((v) => (
-            <div key={`${v.line}:${v.end}`}>
-              <h3>Value <code>{v.names.join(', ')}</code></h3>
+            <div key={`${v.file}:${v.line}:${v.end}`}>
+              <h3>Value <code>{v.names.join(', ')}</code> {v.file && `in ${v.file.split('/').pop()}`}</h3>
               <Timeline items={v.history} />
             </div>
           ))}
