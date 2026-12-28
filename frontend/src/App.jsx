@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Source } from './components.jsx'
+import { RowData, Source } from './components.jsx'
 
 export default function App() {
   const [dark, setDark] = useState(false)
@@ -43,6 +43,13 @@ export default function App() {
             <b>What this does</b>
             <p>{does}</p>
           </div>
+        )}
+        {click?.row && click.defined && (
+          <RowData
+            key={`row-${click.id}`}
+            file={click.defined.source.replace(/:\d+:\d+$/, '')}
+            record={click.row}
+          />
         )}
         {click?.used && (
           <Source key={`used-${click.id}`} title="Where it is used" info={click.used} />

@@ -3,6 +3,7 @@ from pydantic import BaseModel
 
 from ai import summarize
 from history import line_history
+from rows import row_history
 
 app = FastAPI()
 
@@ -23,3 +24,16 @@ class Change(BaseModel):
 @app.post("/verita-api/explain")
 def explain(change: Change):
     return {"summary": summarize(change.diff[:600])}
+
+
+class Row(BaseModel):
+    file: str
+    record: dict
+
+
+@app.post("/verita-api/row")
+def row(body: Row):
+    try:
+        return row_history(body.file, body.record)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))

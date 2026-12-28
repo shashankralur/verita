@@ -36,8 +36,19 @@
         does: node.dataset.veritaUsedDoes,
       }
 
+      // The nearest row data, if the element was drawn by items.map()
+      let row
+      for (let n = element; n && !row; n = n.parentElement) {
+        try {
+          const value = JSON.parse(n.dataset.veritaRow)
+          if (value && typeof value === 'object' && !Array.isArray(value)) row = value
+        } catch {
+          // no row data on this element
+        }
+      }
+
       frame.contentWindow.postMessage(
-        { type: 'verita:click', name: `<${tag}> ${text}`, defined, used: usage },
+        { type: 'verita:click', name: `<${tag}> ${text}`, defined, used: usage, row },
         VERITA,
       )
     },

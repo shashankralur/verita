@@ -68,6 +68,51 @@ function Timeline({ items }) {
   )
 }
 
+export function RowData({ file, record }) {
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let current = true
+    fetch('/verita-api/row', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file, record }),
+    })
+      .then(async (r) => {
+        const data = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(data.detail || 'Backend not reachable')
+        if (current) setResult(data)
+      })
+      .catch((e) => current && setError(e.message))
+    return () => { current = false }
+  }, [file, record])
+
+  return (
+    <section className="source">
+      <h2>This row’s data</h2>
+      {error && <p className="error">{error}</p>}
+      {!error && !result && <p className="muted">Looking for this row in your code...</p>}
+      {result?.note && <p className="muted">{result.note}</p>}
+      {result?.history && (
+        <>
+          <div className="chips">
+            <span>{result.file}</span>
+            <span>{result.line === result.end ? `line ${result.line}` : `lines ${result.line} to ${result.end}`}</span>
+          </div>
+          <Timeline items={result.history} />
+          {result.removed.length > 0 && <h3>Rows removed from this file</h3>}
+          {result.removed.map((r) => (
+            <p key={`${r.commit}-${r.id}`} className="error">
+              <b>id {r.id}</b> removed by {r.author} on {r.date} ({r.commit})
+            </p>
+          ))}
+        </>
+      )}
+    </section>
+  )
+}
+
 export function Source({ title, info }) {
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')

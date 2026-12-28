@@ -145,8 +145,24 @@ function tag(code, file) {
 
   const tagName = (node) => code.slice(node.openingElement.name.start, node.openingElement.name.end)
 
-  const walk = (node, scope, used, owner) => {
+  // Code that reads the current row's data while the app runs
+  const rowValue = (param) => {
+    const data =
+      param?.type === 'Identifier' ? param.name
+      : param?.type === 'ObjectPattern' ? `{ ${param.properties.flatMap((p) => namesIn(p.value || p.argument)).join(', ')} }`
+      : null
+    return data && `(() => { try { return JSON.stringify(${data}) } catch { return undefined } })()`
+  }
+
+  const walk = (node, scope, used, owner, row = null) => {
     if (!node || typeof node.type !== 'string') return
+
+    // Inside items.map((item) => ...), remember the item
+    if (node.type === 'CallExpression' && node.callee.property?.name === 'map') {
+      const fn = node.arguments[0]
+      if (fn?.type.includes('Function')) fn.veritaRow = rowValue(fn.params[0])
+    }
+    if (node.veritaRow) row = node.veritaRow
 
     if (node.type === 'Program' || node.type === 'BlockStatement') {
       scope = new Map(scope)
@@ -177,15 +193,21 @@ function tag(code, file) {
 
     if (node.type === 'JSXElement') used = new Map()
 
+    // Only the outer HTML element of a row needs the data
+    const isHtmlElement =
+      node.type === 'JSXElement' && /^[a-z]/.test(node.openingElement.name.name ?? '')
+    const ownRow = isHtmlElement ? row : null
+    if (ownRow) row = null
+
     for (const [key, value] of Object.entries(node)) {
       if (isNotAUse(node, key)) continue
-      for (const child of [value].flat()) walk(child, scope, used, owner)
+      for (const child of [value].flat()) walk(child, scope, used, owner, row)
     }
 
-    if (node.type === 'JSXElement') addLabels(node, used, owner)
+    if (node.type === 'JSXElement') addLabels(node, used, owner, ownRow)
   }
 
-  const addLabels = (node, used, owner) => {
+  const addLabels = (node, used, owner, row) => {
     const tagName = node.openingElement.name
     const name = code.slice(tagName.start, tagName.end)
     if (/Fragment$/.test(name)) return
@@ -218,6 +240,8 @@ function tag(code, file) {
 
     const does = describe(node.openingElement)
     if (does) labels += attribute(`${prefix}-does`, does)
+
+    if (row) labels += ` data-verita-row={${row}}`
 
     output.appendLeft(tagName.end, labels)
   }
