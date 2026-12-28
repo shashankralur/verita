@@ -61,7 +61,7 @@ function tag(code, file) {
     const isElement =
       node.type === 'JSXElement' &&
       node.openingElement.name.type === 'JSXIdentifier' &&
-      /^[a-z]/.test(node.openingElement.name.name)
+      !/Fragment$/.test(code.slice(node.openingElement.name.start, node.openingElement.name.end))
     if (node.type === 'JSXElement') used = new Map()
 
     for (const [key, value] of Object.entries(node)) {
