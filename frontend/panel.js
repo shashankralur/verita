@@ -19,7 +19,7 @@
       const text = element.textContent.trim().slice(0, 40)
       const data = element.dataset
       const defined = data.verita && {
-        source: data.verita, owner: data.veritaOwner, uses: data.veritaUses,
+        source: data.verita, owner: data.veritaOwner, uses: data.veritaUses, does: data.veritaDoes,
       }
 
       // The usage label sits on the component's outer element, so look upwards,
@@ -33,6 +33,7 @@
         source: node.dataset.veritaUsed,
         owner: node.dataset.veritaUsedOwner,
         uses: node.dataset.veritaUsedUses,
+        does: node.dataset.veritaUsedDoes,
       }
 
       frame.contentWindow.postMessage(

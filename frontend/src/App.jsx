@@ -124,6 +124,11 @@ export default function App() {
 
       <main aria-live="polite">
         <h1>{click ? click.name : 'Click anything in your app'}</h1>
+        {(click?.used?.does || click?.defined?.does) && (
+          <p className="summary">
+            <b>What this does:</b> {click.used?.does || click.defined.does}
+          </p>
+        )}
         {click?.used && (
           <Source key={`used-${click.id}`} title="Where it is used" info={click.used} />
         )}

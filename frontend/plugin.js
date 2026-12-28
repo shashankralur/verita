@@ -30,10 +30,111 @@ const LAYOUT = /^(div|section|main|header|footer|nav|aside|article|form|table|th
 // These accept no extra attributes
 const WRAPPERS = /(^|\.)(Fragment|StrictMode|Suspense|Profiler|Provider|Consumer)$/
 
+// Runs a function on a node and everything inside it
+function visit(node, fn) {
+  if (!node || typeof node.type !== 'string') return
+  fn(node)
+  Object.values(node).flat().forEach((child) => visit(child, fn))
+}
+
+// Builds a plain sentence about what an element's onClick does, using only the code
+function describer(program, code) {
+  const source = (node) => code.slice(node.start, node.end)
+  const setters = new Map() // setOpen -> open
+  const functions = new Map() // name -> function
+  const controls = new Map() // open -> the elements it shows
+
+  const elementName = (element) => {
+    // Prefer the title (<Modal.Title>) over all the text inside
+    let title
+    visit(element, (n) => {
+      if (n.type === 'JSXElement' && /Title$/.test(source(n.openingElement.name))) title ??= n
+    })
+    let text = ''
+    visit(title ?? element, (n) => {
+      if (n.type === 'JSXText' && n.value.trim()) text += ` ${n.value.trim()}`
+    })
+    text = text.trim().slice(0, 80)
+    return `<${source(element.openingElement.name)}>` + (text ? ` “${text}”` : '')
+  }
+
+  const addControl = (condition, element) => {
+    visit(condition, (n) => {
+      if (n.type !== 'Identifier') return
+      if (!controls.has(n.name)) controls.set(n.name, new Set())
+      controls.get(n.name).add(elementName(element))
+    })
+  }
+
+  visit(program, (node) => {
+    if (node.type === 'VariableDeclarator') {
+      const { id, init } = node
+      if (id.type === 'ArrayPattern' && init?.callee?.name === 'useState' && id.elements[1]) {
+        setters.set(id.elements[1].name, id.elements[0]?.name)
+      }
+      if (init?.type.includes('Function')) functions.set(id.name, init)
+    }
+    if (node.type === 'FunctionDeclaration' && node.id) functions.set(node.id.name, node)
+
+    // <Modal show={open}>
+    if (node.type === 'JSXElement') {
+      for (const a of node.openingElement.attributes) {
+        if (['show', 'open', 'isOpen', 'visible'].includes(a.name?.name) && a.value?.expression) {
+          addControl(a.value.expression, node)
+        }
+      }
+    }
+    // {open && <Panel />}
+    if (node.type === 'LogicalExpression' && node.operator === '&&' && node.right.type === 'JSXElement') {
+      addControl(node.left, node.right)
+    }
+  })
+
+  return (openingElement) => {
+    const onClick = openingElement.attributes.find((a) => a.name?.name === 'onClick')
+    let handler = onClick?.value?.expression
+    if (!handler) return ''
+
+    const steps = []
+    let conditional = false
+
+    const explainCall = (name, args, depth) => {
+      if (setters.has(name)) {
+        const state = setters.get(name)
+        const value = args[0] ? source(args[0]) : ''
+        const shown = [...(controls.get(state) ?? [])].join(' and ')
+        if (shown && value === 'true') steps.push(`shows ${shown}`)
+        else if (shown && value === 'false') steps.push(`hides ${shown}`)
+        else steps.push(`sets ${state} to ${value.slice(0, 60)}`)
+      } else if (functions.has(name) && depth < 2) {
+        explainBody(functions.get(name), depth + 1)
+      } else {
+        steps.push(`calls ${name}(), which Verita can’t follow yet`)
+      }
+    }
+
+    const explainBody = (fn, depth) => {
+      visit(fn.body, (n) => {
+        if (n.type === 'IfStatement' || n.type === 'ConditionalExpression') conditional = true
+        if (n.type === 'CallExpression' && n.callee.type === 'Identifier') {
+          explainCall(n.callee.name, n.arguments, depth)
+        }
+      })
+    }
+
+    if (handler.type === 'Identifier') explainCall(handler.name, [], 0)
+    else if (handler.type.includes('Function')) explainBody(handler, 0)
+
+    if (!steps.length) return 'Verita can’t tell what this click does yet.'
+    return `Clicking ${conditional ? 'may do this: it ' : ''}${[...new Set(steps)].join(', then ')}.`
+  }
+}
+
 // Adds where each HTML element is, and where the values it uses are declared
 function tag(code, file) {
   const ast = parse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] })
   const output = new MagicString(code)
+  const describe = describer(ast.program, code)
 
   const tagName = (node) => code.slice(node.openingElement.name.start, node.openingElement.name.end)
 
@@ -107,6 +208,9 @@ function tag(code, file) {
       uses.set(key, entry)
     }
     if (uses.size) labels += attribute(`${prefix}-uses`, JSON.stringify([...uses.values()]))
+
+    const does = describe(node.openingElement)
+    if (does) labels += attribute(`${prefix}-does`, does)
 
     output.appendLeft(tagName.end, labels)
   }
