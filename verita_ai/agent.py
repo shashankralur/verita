@@ -1,19 +1,12 @@
-"""AI agent: it gets a file and line, then searches and reads the code by itself."""
+"""AI agent: the model picks names to search for, then explains the code it collected."""
 import re
 import subprocess
 from pathlib import Path
 
 from ai import generate
 
-CODE_FILES = ("*.js", "*.jsx", "*.ts", "*.tsx", "*.css")
-MAX_TURNS = 10
-
-PROMPT = """You explain what a clicked UI element does, using only code you have read.
-Reply with exactly ONE line:
-READ <file> <first line> <last line>
-SEARCH <name to find in the code>
-ANSWER <two simple sentences on what happens when the user uses this element>
-First READ the clicked lines. Then SEARCH for functions, variables or components you need."""
+CODE_FILES = ("*.js", "*.jsx", "*.ts", "*.tsx")
+MAX_SEARCHES = 3
 
 
 def git(root, *args):
@@ -22,19 +15,26 @@ def git(root, *args):
     ).stdout
 
 
-# The two tools only see code files that Git tracks, so files such as .env stay unread
-def read(root, files, name, start, end):
-    if name not in files:
-        return f"No such file: {name}"
+def snippet(root, name, start, end):
     lines = (root / name).read_text(encoding="utf-8", errors="replace").split("\n")
-    start = max(start, 1)
-    end = min(end, start + 39, len(lines))
-    return "\n".join(f"{n}: {lines[n - 1]}" for n in range(start, end + 1))[:1500]
+    start, end = max(start, 1), min(end, len(lines))
+    return f"--- {name} lines {start}-{end}\n" + "\n".join(lines[start - 1:end])[:900]
 
 
-def search(root, text):
-    found = git(root, "grep", "-n", "-F", "-e", text, "--", *CODE_FILES)
-    return "\n".join(line[:160] for line in found.splitlines()[:12]) or "Nothing found"
+def search(root, word):
+    """Code around the lines that use a name. Only files tracked by Git are searched."""
+    found = git(root, "grep", "-n", "-w", "-F", "-e", word, "--", *CODE_FILES).splitlines()
+    parts, covered = [], []
+    for match in found:
+        name, number, text = match.split(":", 2)
+        number = int(number)
+        if text.lstrip().startswith("import") or any(f == name and abs(n - number) < 8 for f, n in covered):
+            continue
+        covered.append((name, number))
+        parts.append(snippet(root, name, number - 2, number + 6))
+        if len(parts) == 3:
+            break
+    return "\n".join(parts)
 
 
 def explain_element(file: str, line: int, end: int):
@@ -43,48 +43,41 @@ def explain_element(file: str, line: int, end: int):
     if not top:
         raise ValueError("File is not in a Git repository")
     root = Path(top)
-    files = set(git(root, "ls-files", "--", *CODE_FILES).splitlines())
     name = path.relative_to(root).as_posix()
-    if name not in files:
+    if name not in git(root, "ls-files", "--", *CODE_FILES).splitlines():
         raise ValueError("Commit this file first")
 
-    messages = [
-        {"role": "system", "content": PROMPT},
-        {"role": "user", "content": f"The user clicked: file {name}, lines {line} to {end}."},
-    ]
-    log, steps, has_read = [], [], False
+    clicked = snippet(root, name, line, min(end, line + 30))
+    collected, searched, steps, log = [clicked], set(), [f"Read {name}, line {line}"], []
 
-    for turn in range(MAX_TURNS):
-        reply = generate(messages, 150)
-        command = re.search(r"^\W*(READ|SEARCH|ANSWER)\b[: ]*(.*)", reply, re.M | re.S)
-        kind = command.group(1) if command else ""
-        rest = command.group(2).strip() if command else ""
-        request = rest.split("\n")[0].strip().strip("`\"'")
-        parts = request.split()
+    # 1. The model chooses what else to look at
+    for _ in range(MAX_SEARCHES):
+        context = "\n".join(collected)
+        reply = generate([
+            {"role": "system", "content": "You are reading code to learn what the clicked element does. "
+                                          "Reply with ONE function or variable name from the code that you "
+                                          "need to look up, or DONE. Reply with the name only."},
+            {"role": "user", "content": f"{context}\n\nAlready looked up: {', '.join(searched) or 'nothing'}"},
+        ], 12)
 
-        if kind == "ANSWER" and has_read and rest:
-            log.append({"ai": reply, "result": "Finished"})
-            return {"answer": rest, "steps": steps, "log": log}
+        words = re.findall(r"[A-Za-z_]\w*", reply)
+        word = next((w for w in words if w not in searched and re.search(rf"\b{w}\b", context)), None)
+        if "DONE" in words or not word:
+            log.append({"ai": reply, "result": "No more searching"})
+            break
+        searched.add(word)
+        result = search(root, word)
+        log.append({"ai": reply, "result": result or "Nothing found"})
+        steps.append(f"Searched for {word}")
+        if result:
+            collected.append(result)
 
-        if kind == "READ" and len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
-            result = read(root, files, parts[0], int(parts[1]), int(parts[2]))
-            if parts[0] in files:
-                has_read = True
-                steps.append(f"Read {parts[0]}, lines {parts[1]} to {parts[2]}")
-        elif kind == "SEARCH" and request:
-            result = search(root, request)
-            steps.append(f"Searched for {request}")
-        elif kind == "ANSWER":
-            result = "Read the clicked lines before you answer."
-        else:
-            result = "Reply with one line starting with READ, SEARCH or ANSWER."
+    # 2. The model explains, using only what was collected
+    answer = generate([
+        {"role": "system", "content": "In two short simple sentences, say what happens when a user uses the "
+                                      "CLICKED element. Use only the code shown. Do not mention file names."},
+        {"role": "user", "content": "CLICKED:\n" + clicked + "\n\nRELATED CODE:\n" + "\n".join(collected[1:])},
+    ], 120)
+    log.append({"ai": answer, "result": "Final answer"})
 
-        if turn >= MAX_TURNS - 2:
-            result += "\n\nYou must now reply with ANSWER."
-        log.append({"ai": reply, "result": result})
-        messages += [
-            {"role": "assistant", "content": reply},
-            {"role": "user", "content": result},
-        ]
-
-    return {"answer": "The AI could not finish. See the console log.", "steps": steps, "log": log}
+    return {"answer": answer or "The AI gave no answer.", "steps": steps, "log": log}

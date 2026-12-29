@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Agent, Places, RowData, Source } from './components.jsx'
+import { Agent, Source } from './components.jsx'
 
 export default function App() {
   const [dark, setDark] = useState(false)
@@ -21,10 +21,6 @@ export default function App() {
     setDark(!dark)
   }
 
-  const source = (click?.defined || click?.used)?.source
-  const file = source?.replace(/:\d+:\d+$/, '')
-  const props = click?.props && JSON.parse(click.props)
-
   return (
     <div className="panel">
       <header>
@@ -39,40 +35,15 @@ export default function App() {
 
       <main aria-live="polite">
         {!click && <div className="empty">Click anything in your app to see its story.</div>}
-        {click && <h1>{click.name}</h1>}
-        {source && <Agent key={`agent-${click.id}`} source={source} />}
-        {click?.row && click.defined && (
-          <RowData
-            key={`row-${click.id}`}
-            file={click.defined.source.replace(/:\d+:\d+$/, '')}
-            record={click.row}
-          />
-        )}
-        {click?.used && (
-          <Source key={`used-${click.id}`} title="Where it is used" info={click.used} />
-        )}
-        {click?.defined && (
-          <Source
-            key={`defined-${click.id}`}
-            title={click.used ? 'Where it is defined' : 'This element'}
-            info={click.defined}
-          />
-        )}
-        {props && !click.used && (
-          <Places
-            key={`props-${click.id}`}
-            title="Possible places it gets its values"
-            url="/verita-api/props"
-            body={{ file, ...props }}
-          />
-        )}
-        {file && click.classes?.length > 0 && (
-          <Places
-            key={`styles-${click.id}`}
-            title="Styles"
-            url="/verita-api/styles"
-            body={{ file, classes: click.classes }}
-          />
+        {click && (
+          <div key={click.id}>
+            <h1>{click.name}</h1>
+            <Agent source={click.used || click.defined} />
+            {click.used && <Source title="Where it is used" source={click.used} />}
+            {click.defined && (
+              <Source title={click.used ? 'Where it is defined' : 'This element'} source={click.defined} />
+            )}
+          </div>
         )}
       </main>
     </div>

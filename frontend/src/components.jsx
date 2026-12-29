@@ -68,81 +68,6 @@ function Timeline({ items }) {
   )
 }
 
-export function RowData({ file, record }) {
-  const [result, setResult] = useState(null)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    let current = true
-    fetch('/verita-api/row', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ file, record }),
-    })
-      .then(async (r) => {
-        const data = await r.json().catch(() => ({}))
-        if (!r.ok) throw new Error(data.detail || 'Backend not reachable')
-        if (current) setResult(data)
-      })
-      .catch((e) => current && setError(e.message))
-    return () => { current = false }
-  }, [file, record])
-
-  return (
-    <section className="source">
-      <h2>This row’s data</h2>
-      {error && <p className="error">{error}</p>}
-      {!error && !result && <p className="muted">Looking for this row in your code...</p>}
-      {result?.note && <p className="muted">{result.note}</p>}
-      {result?.history && (
-        <>
-          <div className="chips">
-            <span>{result.file}</span>
-            <span>{result.line === result.end ? `line ${result.line}` : `lines ${result.line} to ${result.end}`}</span>
-          </div>
-          <Timeline items={result.history} />
-          {result.removed.length > 0 && <h3>Rows removed from this file</h3>}
-          {result.removed.map((r) => (
-            <p key={`${r.commit}-${r.id}`} className="error">
-              <b>id {r.id}</b> removed by {r.author} on {r.date} ({r.commit})
-            </p>
-          ))}
-        </>
-      )}
-    </section>
-  )
-}
-
-// Extra places found by searching the code: where props are passed, and CSS rules
-export function Places({ title, url, body }) {
-  const [places, setPlaces] = useState([])
-  const [error, setError] = useState('')
-  const request = JSON.stringify(body)
-
-  useEffect(() => {
-    let current = true
-    fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: request })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d) => current && setPlaces(d.places))
-      .catch(() => current && setError('Could not search the code'))
-    return () => { current = false }
-  }, [url, request])
-
-  if (!places.length && !error) return null
-  return (
-    <section className="source">
-      <h2>{title}</h2>
-      {error && <p className="error">{error}</p>}
-      {places.map((p) => (
-        <div key={`${p.title}:${p.file}:${p.line}`}>
-          <h3><code>{p.title}</code> in {p.file}, line {p.line}</h3>
-          {p.error ? <p className="error">{p.error}</p> : <Timeline items={p.history} />}
-        </div>
-      ))}
-    </section>
-  )
-}
-
 // Runs only when asked, because the agent takes a while
 export function Agent({ source }) {
   const [state, setState] = useState({})
@@ -189,22 +114,18 @@ export function Agent({ source }) {
   )
 }
 
-export function Source({ title, info }) {
-  const [result, setResult] = useState(null)
+export function Source({ title, source }) {
+  const [history, setHistory] = useState(null)
   const [error, setError] = useState('')
-  const [, file, line, end] = info.source.match(/^(.*):(\d+):(\d+)$/)
+  const [, file, line, end] = source.match(/^(.*):(\d+):(\d+)$/)
 
   useEffect(() => {
     let current = true
-    const uses = JSON.parse(info.uses || '[]')
-    Promise.all([
-      getHistory(file, line, end),
-      Promise.all(uses.map(async (u) => ({ ...u, history: await getHistory(u.file || file, u.line, u.end) }))),
-    ])
-      .then(([history, values]) => current && setResult({ history, values }))
+    getHistory(file, line, end)
+      .then((items) => current && setHistory(items))
       .catch((e) => current && setError(e.message))
     return () => { current = false }
-  }, [file, line, end, info.uses])
+  }, [file, line, end])
 
   return (
     <section className="source">
@@ -212,21 +133,10 @@ export function Source({ title, info }) {
       <div className="chips">
         <span>{file.split('/').pop()}</span>
         <span>{line === end ? `line ${line}` : `lines ${line} to ${end}`}</span>
-        {info.owner && <span>{info.owner}</span>}
       </div>
       {error && <p className="error">{error}</p>}
-      {!error && !result && <p className="muted">Reading Git history...</p>}
-      {result && (
-        <>
-          <Timeline items={result.history} />
-          {result.values.map((v) => (
-            <div key={`${v.file}:${v.line}:${v.end}`}>
-              <h3>Value <code>{v.names.join(', ')}</code> {v.file && `in ${v.file.split('/').pop()}`}</h3>
-              <Timeline items={v.history} />
-            </div>
-          ))}
-        </>
-      )}
+      {!error && !history && <p className="muted">Reading Git history...</p>}
+      {history && <Timeline items={history} />}
     </section>
   )
 }
