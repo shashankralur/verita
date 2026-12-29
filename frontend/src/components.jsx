@@ -143,6 +143,44 @@ export function Places({ title, url, body }) {
   )
 }
 
+// Runs only when asked, because the agent takes a while
+export function Agent({ source }) {
+  const [state, setState] = useState({})
+  const [, file, line, end] = source.match(/^(.*):(\d+):(\d+)$/)
+
+  const run = () => {
+    setState({ busy: true })
+    fetch('/verita-api/agent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file, line: Number(line), end: Number(end) }),
+    })
+      .then(async (r) => {
+        const data = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(data.detail || 'AI agent not available')
+        setState(data)
+      })
+      .catch((e) => setState({ error: e.message }))
+  }
+
+  return (
+    <section className="source">
+      <button className="pill" onClick={run} disabled={state.busy}>
+        {state.busy ? 'AI is reading the code...' : 'Ask AI what this does'}
+      </button>
+      {state.error && <p className="error">{state.error}</p>}
+      {state.answer && (
+        <div className="card">
+          <p className="ai"><b>AI explanation</b> {state.answer}</p>
+          <div className="muted">
+            {state.steps.length ? state.steps.join(' · ') : 'Used only the clicked lines'}
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
 export function Source({ title, info }) {
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')

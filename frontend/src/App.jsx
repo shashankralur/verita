@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Places, RowData, Source } from './components.jsx'
+import { Agent, Places, RowData, Source } from './components.jsx'
 
 export default function App() {
   const [dark, setDark] = useState(false)
@@ -47,6 +47,7 @@ export default function App() {
             <p>{does}</p>
           </div>
         )}
+        {source && <Agent key={`agent-${click.id}`} source={source} />}
         {click?.row && click.defined && (
           <RowData
             key={`row-${click.id}`}

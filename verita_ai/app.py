@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
+from agent import explain_element
 from ai import summarize
 from history import line_history
 from rows import prop_places, row_history, style_places
@@ -79,5 +80,20 @@ def styles(body: Styles):
     check(body.file)
     try:
         return {"places": style_places(body.file, body.classes)}
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+class Element(BaseModel):
+    file: str
+    line: int
+    end: int
+
+
+@app.post("/verita-api/agent")
+def agent(element: Element):
+    check(element.file)
+    try:
+        return explain_element(element.file, element.line, element.end)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
