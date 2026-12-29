@@ -21,7 +21,6 @@ export default function App() {
     setDark(!dark)
   }
 
-  const does = click?.used?.does || click?.defined?.does
   const source = (click?.defined || click?.used)?.source
   const file = source?.replace(/:\d+:\d+$/, '')
   const props = click?.props && JSON.parse(click.props)
@@ -41,12 +40,6 @@ export default function App() {
       <main aria-live="polite">
         {!click && <div className="empty">Click anything in your app to see its story.</div>}
         {click && <h1>{click.name}</h1>}
-        {does && (
-          <div className="does">
-            <b>What this does</b>
-            <p>{does}</p>
-          </div>
-        )}
         {source && <Agent key={`agent-${click.id}`} source={source} />}
         {click?.row && click.defined && (
           <RowData

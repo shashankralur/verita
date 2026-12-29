@@ -150,6 +150,7 @@ export function Agent({ source }) {
 
   const run = () => {
     setState({ busy: true })
+    console.log(`[Verita agent] asked about ${file}, lines ${line} to ${end}`)
     fetch('/verita-api/agent', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -158,9 +159,16 @@ export function Agent({ source }) {
       .then(async (r) => {
         const data = await r.json().catch(() => ({}))
         if (!r.ok) throw new Error(data.detail || 'AI agent not available')
+        data.log.forEach((turn, i) =>
+          console.log(`[Verita agent] turn ${i + 1}\nAI said: ${turn.ai}\nResult: ${turn.result}`),
+        )
+        console.log(`[Verita agent] final answer: ${data.answer}`)
         setState(data)
       })
-      .catch((e) => setState({ error: e.message }))
+      .catch((e) => {
+        console.log(`[Verita agent] failed: ${e.message}`)
+        setState({ error: e.message })
+      })
   }
 
   return (
