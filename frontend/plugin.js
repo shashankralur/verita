@@ -206,7 +206,7 @@ function findLoaders(program) {
 }
 
 // Adds where each HTML element is, and where the values it uses are declared
-function tag(code, file, watch = () => {}) {
+export function tag(code, file, watch = () => {}) {
   const ast = parse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] })
   const output = new MagicString(code)
   const loaders = findLoaders(ast.program)
