@@ -71,3 +71,5 @@ summary { cursor: pointer; font-size: 0.82rem; color: var(--muted); }
 .added { color: var(--add); background: var(--add-bg); }
 .removed { color: var(--del); background: var(--del-bg); }
 .error { padding: 10px; border-radius: 8px; color: var(--del); background: var(--del-bg); }
+.tabs { display: flex; gap: 8px; margin-bottom: 4px; }
+.pill[aria-pressed='true'] { color: #fff; background: var(--primary); border-color: var(--primary); }

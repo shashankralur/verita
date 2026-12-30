@@ -1,9 +1,17 @@
 import { useEffect, useState } from 'react'
-import { Agent, Source } from './components.jsx'
+import { CodeExplain, GitExplain, Location } from './components.jsx'
+
+// Loads on first open, then stays loaded while you switch tabs
+function GitTab({ active, children }) {
+  const [opened, setOpened] = useState(active)
+  if (active && !opened) setOpened(true)
+  return <div hidden={!active}>{opened && children}</div>
+}
 
 export default function App() {
   const [dark, setDark] = useState(false)
   const [click, setClick] = useState(null)
+  const [tab, setTab] = useState('code')
 
   // Clicks arrive from the test app through panel.js
   useEffect(() => {
@@ -11,6 +19,7 @@ export default function App() {
     const onMessage = (event) => {
       if (event.source !== window.parent || event.data?.type !== 'verita:click') return
       setClick({ ...event.data, id: ++count })
+      setTab('code') // Git is explained only when its tab is opened
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
@@ -38,11 +47,11 @@ export default function App() {
         {click && (
           <div key={click.id}>
             <h1>{click.name}</h1>
-            <Agent source={click.used || click.defined} />
-            {click.used && <Source title="Where it is used" source={click.used} />}
-            {click.defined && (
-              <Source title={click.used ? 'Where it is defined' : 'This element'} source={click.defined} />
-            )}
+            <Location source={click.used || click.defined} />
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <CodeExplain source={click.used || click.defined} />
+              <GitExplain used={click.used} defined={click.defined} />
+            </div>
           </div>
         )}
       </main>

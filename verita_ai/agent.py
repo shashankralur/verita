@@ -21,20 +21,31 @@ def snippet(root, name, start, end):
     return f"--- {name} lines {start}-{end}\n" + "\n".join(lines[start - 1:end])[:900]
 
 
+def definition(root, name, number):
+    """The whole declaration: lines from here until its brackets close (at most 15)."""
+    lines = (root / name).read_text(encoding="utf-8", errors="replace").split("\n")
+    depth, end = 0, number
+    for end in range(number, min(number + 15, len(lines) + 1)):
+        depth += sum(lines[end - 1].count(c) for c in "([{") - sum(lines[end - 1].count(c) for c in ")]}")
+        if depth <= 0:
+            break
+    return snippet(root, name, number, end)
+
+
 def search(root, word):
-    """Code around the lines that use a name. Only files tracked by Git are searched."""
+    """Where a name is declared and used, without unrelated neighbouring lines."""
     found = git(root, "grep", "-n", "-w", "-F", "-e", word, "--", *CODE_FILES).splitlines()
-    parts, covered = [], []
+    declares = re.compile(rf"\b(const|let|var|function|class)\b[^=(]*\b{word}\b")
+    declarations, uses = [], []
     for match in found:
         name, number, text = match.split(":", 2)
-        number = int(number)
-        if text.lstrip().startswith("import") or any(f == name and abs(n - number) < 8 for f, n in covered):
+        if text.lstrip().startswith("import"):
             continue
-        covered.append((name, number))
-        parts.append(snippet(root, name, number - 2, number + 6))
-        if len(parts) == 3:
-            break
-    return "\n".join(parts)
+        if declares.search(text):
+            declarations.append(definition(root, name, int(number)))
+        else:
+            uses.append(f"{name}:{number}: {text.strip()[:160]}")
+    return "\n".join(declarations[:2] + uses[:4])
 
 
 def explain_element(file: str, line: int, end: int):
@@ -73,11 +84,14 @@ def explain_element(file: str, line: int, end: int):
             collected.append(result)
 
     # 2. The model explains, using only what was collected
+    related = "\n".join(collected[1:]) or "none"
     answer = generate([
-        {"role": "system", "content": "In two short simple sentences, say what happens when a user uses the "
-                                      "CLICKED element. Use only the code shown. Do not mention file names."},
-        {"role": "user", "content": "CLICKED:\n" + clicked + "\n\nRELATED CODE:\n" + "\n".join(collected[1:])},
-    ], 120)
+        {"role": "system", "content": "Explain ONE clicked element in two short simple sentences: what it shows, "
+                                      "and what happens on click only if it has onClick itself. "
+                                      "Ignore all other elements in the related code."},
+        # The clicked element comes last, so a small model does not lose track of it
+        {"role": "user", "content": f"RELATED CODE:\n{related}\n\nCLICKED ELEMENT (explain only this):\n{clicked}"},
+    ], 100)
     log.append({"ai": answer, "result": "Final answer"})
 
     return {"answer": answer or "The AI gave no answer.", "steps": steps, "log": log}

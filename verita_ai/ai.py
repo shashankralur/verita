@@ -25,7 +25,7 @@ def generate(messages, max_tokens):
 
 
 def summarize(diff):
-    """Explain one commit's change to the clicked lines only."""
+    """Explain one commit's change. The AI sees only the changed lines."""
     return generate(
         [
             {"role": "system", "content": "Explain in one short sentence what changed in the code. "
