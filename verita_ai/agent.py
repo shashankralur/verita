@@ -1,97 +1,105 @@
-"""AI agent: the model picks names to search for, then explains the code it collected."""
+"""AI agent: the AI decides what to look up, the AST finds it, Python reads the code."""
+import json
 import re
 import subprocess
 from pathlib import Path
 
 from ai import generate
 
-CODE_FILES = ("*.js", "*.jsx", "*.ts", "*.tsx")
-MAX_SEARCHES = 3
+ANALYZER = Path(__file__).resolve().parent.parent / "frontend" / "analyze.js"
+MAX_LOOKUPS = 5
+MAX_CONTEXT = 5000  # characters of related code, to suit a small model
 
 
-def git(root, *args):
+def git(folder, *args):
     return subprocess.run(
-        ["git", *args], cwd=root, capture_output=True, encoding="utf-8", errors="replace"
-    ).stdout
+        ["git", *args], cwd=folder, capture_output=True, encoding="utf-8", errors="replace"
+    ).stdout.strip()
 
 
-def snippet(root, name, start, end):
+def analyze(*args):
+    result = subprocess.run(
+        ["node", str(ANALYZER), *map(str, args)], capture_output=True, encoding="utf-8", timeout=60
+    )
+    if result.returncode != 0:
+        print(result.stderr)
+        raise ValueError("Code analysis failed. See the backend terminal.")
+    return json.loads(result.stdout)
+
+
+def read(root, name, start, end):
     lines = (root / name).read_text(encoding="utf-8", errors="replace").split("\n")
-    start, end = max(start, 1), min(end, len(lines))
-    return f"--- {name} lines {start}-{end}\n" + "\n".join(lines[start - 1:end])[:900]
+    end = min(end, start + 29, len(lines))
+    return f"--- {name} lines {start}-{end}\n" + "\n".join(lines[start - 1:end])
 
 
-def definition(root, name, number):
-    """The whole declaration: lines from here until its brackets close (at most 15)."""
-    lines = (root / name).read_text(encoding="utf-8", errors="replace").split("\n")
-    depth, end = 0, number
-    for end in range(number, min(number + 15, len(lines) + 1)):
-        depth += sum(lines[end - 1].count(c) for c in "([{") - sum(lines[end - 1].count(c) for c in ")]}")
-        if depth <= 0:
-            break
-    return snippet(root, name, number, end)
-
-
-def search(root, word):
-    """Where a name is declared and used, without unrelated neighbouring lines."""
-    found = git(root, "grep", "-n", "-w", "-F", "-e", word, "--", *CODE_FILES).splitlines()
-    declares = re.compile(rf"\b(const|let|var|function|class)\b[^=(]*\b{word}\b")
-    declarations, uses = [], []
-    for match in found:
-        name, number, text = match.split(":", 2)
-        if text.lstrip().startswith("import"):
-            continue
-        if declares.search(text):
-            declarations.append(definition(root, name, int(number)))
-        else:
-            uses.append(f"{name}:{number}: {text.strip()[:160]}")
-    return "\n".join(declarations[:2] + uses[:4])
+def describe(root, info):
+    """Turns what the AST found into text for the AI."""
+    parts = [f"{info['name']} is a {info['kind']}.", read(root, info["file"], info["line"], info["end"])]
+    parts += [read(root, r["file"], r["line"], r["end"]) for r in info["related"]]
+    for title, places in (("Used at", info["uses"]), ("Given its value at", info["passedFrom"])):
+        if places:
+            parts.append(title + ":\n" + "\n".join(f"{p['file']}:{p['line']} {p['text']}" for p in places[:5]))
+    for title, items in (("Calls", info["calls"]), ("API calls", info["api"]), ("Renders", info["renders"])):
+        if items:
+            parts.append(f"{title}: {', '.join(items)}")
+    return "\n".join(parts)[:1800]
 
 
 def explain_element(file: str, line: int, end: int):
     path = Path(file).resolve()
-    top = git(path.parent, "rev-parse", "--show-toplevel").strip()
+    top = git(path.parent, "rev-parse", "--show-toplevel")
     if not top:
         raise ValueError("File is not in a Git repository")
     root = Path(top)
     name = path.relative_to(root).as_posix()
-    if name not in git(root, "ls-files", "--", *CODE_FILES).splitlines():
+    if not git(root, "ls-files", "--", name):
         raise ValueError("Commit this file first")
 
-    clicked = snippet(root, name, line, min(end, line + 30))
-    collected, searched, steps, log = [clicked], set(), [f"Read {name}, line {line}"], []
+    clicked = read(root, name, line, end)
+    # Names the AI may look up. Each remembers where it was seen, so the right one is found.
+    choices = {c["name"]: c for c in analyze("names", path, line, end)}
+    looked, related, log = [], [], []
+    steps = [f"Read {name}, line {line}"]
 
-    # 1. The model chooses what else to look at
-    for _ in range(MAX_SEARCHES):
-        context = "\n".join(collected)
+    while choices and len(looked) < MAX_LOOKUPS and sum(map(len, related)) < MAX_CONTEXT:
+        options = ", ".join(choices)
+        ending = "Reply with one name, or DONE if you can already explain." if looked else "Reply with one name."
         reply = generate([
-            {"role": "system", "content": "You are reading code to learn what the clicked element does. "
-                                          "Reply with ONE function or variable name from the code that you "
-                                          "need to look up, or DONE. Reply with the name only."},
-            {"role": "user", "content": f"{context}\n\nAlready looked up: {', '.join(searched) or 'nothing'}"},
+            {"role": "system", "content": "You investigate what a clicked UI element does. "
+                                          "Choose which name to look up next."},
+            {"role": "user", "content": "\n\n".join([*related, "CLICKED ELEMENT:\n" + clicked])
+                                        + f"\n\nYou can look up: {options}\n{ending}"},
         ], 12)
 
-        words = re.findall(r"[A-Za-z_]\w*", reply)
-        word = next((w for w in words if w not in searched and re.search(rf"\b{w}\b", context)), None)
-        if "DONE" in words or not word:
-            log.append({"ai": reply, "result": "No more searching"})
+        words = re.findall(r"[A-Za-z_$][\w$]*", reply)
+        word = next((w for w in words if w in choices), None)
+        if not word:
+            log.append({"ai": reply, "result": "No more lookups"})
             break
-        searched.add(word)
-        result = search(root, word)
-        log.append({"ai": reply, "result": result or "Nothing found"})
-        steps.append(f"Searched for {word}")
-        if result:
-            collected.append(result)
 
-    # 2. The model explains, using only what was collected
-    related = "\n".join(collected[1:]) or "none"
+        seen = choices.pop(word)
+        looked.append(word)
+        info = analyze("lookup", root / seen["file"], seen["line"], word)
+        if not info["found"]:
+            log.append({"ai": reply, "result": "Nothing found"})
+            continue
+
+        text = describe(root, info)
+        related.append(text)
+        steps.append(f"Looked up {word} in {info['file']}")
+        log.append({"ai": reply, "result": text})
+        for item in info["next"]:
+            if item["name"] not in looked:
+                choices.setdefault(item["name"], item)
+
     answer = generate([
-        {"role": "system", "content": "Explain ONE clicked element in two short simple sentences: what it shows, "
-                                      "and what happens on click only if it has onClick itself. "
-                                      "Ignore all other elements in the related code."},
-        # The clicked element comes last, so a small model does not lose track of it
-        {"role": "user", "content": f"RELATED CODE:\n{related}\n\nCLICKED ELEMENT (explain only this):\n{clicked}"},
-    ], 100)
+        {"role": "system", "content": "Explain ONE clicked element in two or three short simple sentences: "
+                                      "what it shows, and what happens on click only if it has onClick itself. "
+                                      "Use only the code shown. Ignore other elements in the related code."},
+        {"role": "user", "content": "RELATED CODE:\n" + ("\n\n".join(related) or "none")
+                                    + "\n\nCLICKED ELEMENT (explain only this):\n" + clicked},
+    ], 150)
     log.append({"ai": answer, "result": "Final answer"})
 
     return {"answer": answer or "The AI gave no answer.", "steps": steps, "log": log}
