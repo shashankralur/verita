@@ -11,7 +11,9 @@
         'click',
         (event) => {
             const tag = event.target.tagName.toLowerCase()
-            const text = event.target.textContent.trim().slice(0,40)
+            const own = [...event.target.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE)
+            const text = own.map((n) => n.textContent).join(' ').trim().slice(0,40)
+            // const text = event.target.textContent.trim().slice(0,40) // this will detect the whole div content, not just the clicked element's text
             frame.contentWindow.postMessage(
                 { type: 'verita:click', name: `<${tag}> ${text}` },
                 'http://localhost:5173'
